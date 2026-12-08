@@ -9,8 +9,9 @@ a 3 (predictor) x 3 (task) grid --
     columns: A-C = Hardness, D-F = Slipperiness, G-I = Roughness
 
 For every (block, predictor) pair, this script:
-    1. z-scores the predictor and the rating within each subject (subject's
-       own mean/std across all of that subject's trials in that block).
+    1. z-scores the predictor within each subject (subject's own mean/std
+       across all of that subject's trials in that block); the rating stays
+       normalized by the subject's maximum rating (0-1), as in the paper.
     2. Averages to one value per (subject, texture), then averages across
        subjects to get one point per texture (N=14), with SEM computed
        across subjects (matches Fig 3 caption: "Whiskers indicate standard
@@ -123,20 +124,17 @@ def generate_figure3_data(force_df, image_df, base_path, n_perm=1000, seed=0,
         f_block = force_trial[force_trial['Block Type'] == block].copy()
         i_block = image_trial[image_trial['Block Type'] == block].copy()
 
-        # z-score rating and force predictors within subject (force_df carries the rating too)
-        f_block = zscore_per_subject(f_block, 'Subject', RESPONSE, out_col='_rating_z')
+        # z-score the predictors within subject; the rating stays max-normalized (0-1)
+        rating_col = RESPONSE
 
         for predictor in PREDICTORS:
             if predictor in f_block.columns:
                 src = zscore_per_subject(f_block, 'Subject', predictor, out_col='_pred_z')
-                rating_col = '_rating_z'
             elif predictor in i_block.columns:
                 src = zscore_per_subject(i_block, 'Subject', predictor, out_col='_pred_z')
-                # image_df may not carry rating directly; merge it in from force_df at trial level
-                if '_rating_z' not in src.columns:
-                    rating_lookup = f_block[['Subject', 'Texture', 'Trial', '_rating_z']]
-                    src = src.merge(rating_lookup, on=['Subject', 'Texture', 'Trial'], how='left')
-                rating_col = '_rating_z'
+                # image_df does not carry the rating; merge it in from force_df at trial level
+                rating_lookup = f_block[['Subject', 'Texture', 'Trial', RESPONSE]]
+                src = src.merge(rating_lookup, on=['Subject', 'Texture', 'Trial'], how='left')
             else:
                 print(f"Warning: predictor '{predictor}' not found in either dataframe, skipping.")
                 continue

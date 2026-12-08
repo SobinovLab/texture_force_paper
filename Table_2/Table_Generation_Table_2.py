@@ -20,20 +20,20 @@ REGRESSOR_DISPLAY_ORDER = [
     'Max_Speed_Keypoint_8',
     'Median_Force_Fz',
     'Max_Force_Fz',
-    'Median_Force_Rate_Fz',
+    'Absolute_Force_Rate_Fz',
     'Median_Force_2D_Tangential_Vector',
     'Max_Force_2D_Tangential_Vector',
-    'Median_Force_Rate_2D_Tangential_Vector',
+    'Absolute_Force_Rate_2D_Tangential_Vector',
 ]
 REGRESSOR_DISPLAY_NAME = {
     'Mean_Speed_Keypoint_8': 'Index Fingertip Speed, Mean',
     'Max_Speed_Keypoint_8': 'Index Fingertip Speed, Max',
     'Median_Force_Fz': 'Normal Force, Median',
     'Max_Force_Fz': 'Normal Force, Max',
-    'Median_Force_Rate_Fz': 'Normal Force Rate, Median',
+    'Absolute_Force_Rate_Fz': 'Normal Force Rate, Absolute',
     'Median_Force_2D_Tangential_Vector': 'Tan. Force, Median',
     'Max_Force_2D_Tangential_Vector': 'Tan. Force, Max',
-    'Median_Force_Rate_2D_Tangential_Vector': 'Tan. Force Rate, Median',
+    'Absolute_Force_Rate_2D_Tangential_Vector': 'Tan. Force Rate, Absolute',
 }
 
 

@@ -7,9 +7,10 @@ same definitions of "z-scored per subject", "texture-level aggregation",
 the two outputs can't silently drift apart.
 
 Methods this implements (see manuscript Methods + Table 2 caption + Fig 3 caption):
-    - Explanatory variables and ratings are z-scored *within subject* before
-      any aggregation (subject's own mean/std across all trials of that subject
-      for that block).
+    - Explanatory variables are z-scored *within subject* before any
+      aggregation (subject's own mean/std across all trials of that subject
+      for that block). Ratings are not z-scored: they stay normalized by the
+      subject's maximum rating in the block (0-1), as plotted in Figure 3.
     - For each texture, trial-level (subject x texture) values are averaged
       within subject, then averaged across subjects -> one point per texture
       (N=14 textures). SEM for error bars is computed across subjects (i.e.
