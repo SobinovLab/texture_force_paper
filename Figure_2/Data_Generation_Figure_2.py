@@ -20,8 +20,12 @@ plot.
 """
 
 import os
+import sys
+
 import numpy as np
 import pandas as pd
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # repo root
 
 
 def generate_figure2_data(force_df, base_path):
@@ -113,11 +117,7 @@ def generate_figure2_data(force_df, base_path):
 
 
 if __name__ == '__main__':
-    import os, sys
-    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
     from config import BINNED_FORCE_CSV, OUTPUT_DIR
-
-    os.makedirs(OUTPUT_DIR, exist_ok=True)
 
     force_df = pd.read_csv(BINNED_FORCE_CSV)
     generate_figure2_data(force_df, OUTPUT_DIR)

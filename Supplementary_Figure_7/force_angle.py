@@ -1,5 +1,7 @@
 """
-force_angle.py -- R2 points 1-2: elevation angle of the fingertip force vector.
+force_angle.py -- Supplementary Figure 7 and the force-angle statistics:
+elevation angle of the fingertip force vector (and, for Supplementary Figure 8,
+the in-plane direction of the tangential force).
 
 theta = atan2(Fn, Ft) per 20-ms bin (90 deg = pure normal press, 0 deg = purely
 tangential). Only loaded bins (Fn >= MIN_FN = 0.2 N) enter, so near-zero
@@ -13,29 +15,34 @@ its first/last 1 s (early_late windows; trials with < 2 s contact excluded).
     1. Figure 2-style block descriptives and paired block comparisons
     2. theta vs normal force, across and within trials
     3. per-texture theta in hardness trials; crossed Subject x Texture model
-    4. Figure 3 texture-level pipeline and between/within-texture mixed model
-       against ratings (reliability outliers excluded; 1-3 keep everyone)
+    4. Figure 3 texture-level pipeline against ratings (reliability outliers
+       excluded; 1-3 keep everyone)
     5. azimuth of the tangential force at peak Fn relative to the finger axis,
        after calibrating sensor axes to image axes per participant from the
-       S/R swipes (kinetic friction is parallel to the sliding direction)
+       S/R swipes (kinetic friction is parallel to the sliding direction);
+       plotted by Supplementary_Figure_8/force_direction.py
 
-Writes vector PDFs and small stats CSVs to FIG_ROOT/force_angle/.
+Writes Supplementary Figure 7 (A-B force_angle_tasks.pdf, C-F
+force_angle_hardness.pdf) and all statistics CSVs to
+OUTPUT_DIR/Supplementary_Figure_7/.
 """
 import os
+import sys
 
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 from scipy.stats import spearmanr, wilcoxon, circmean
 
-import common as C
-import early_late as el
-from regression_utils import wilcoxon_p_and_rank_biserial_r
-from revision_utils import bh_adjust, get_iqr
-from Data_Generation_MixedModels import (run_rating_models, fit_crossed,
-                                         variance_summary, lrt_drop_component)
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # repo root
+from shared import common as C  # noqa: E402
+from shared import band_analysis as ba  # noqa: E402
+from shared.mixed_models import fit_crossed, variance_summary, lrt_drop_component  # noqa: E402
+from shared.regression_utils import wilcoxon_p_and_rank_biserial_r  # noqa: E402
+from shared.revision_utils import bh_adjust, get_iqr  # noqa: E402
+from Figure_6 import early_late as el  # noqa: E402
 
-ANALYSIS = 'force_angle'
+FOLDER = 'Supplementary_Figure_7'
 MIN_FN = 0.2  # N
 WINDOWS = ['all', 'first', 'last']
 WIN_LABELS = {'all': 'Whole trial', **el.WIN_LABELS}
@@ -46,12 +53,6 @@ VEL_HALF = 5       # bins: fingertip velocity by centred difference over 0.2 s
 MIN_SPEED = 3.0    # image units/s: sliding bins used for the calibration
 LAGS = range(-10, 11)  # bins, image vs force lag check
 KP = {f'{a}{k}': f'Bin Median {a} coord keypoint_{k}' for a in 'XY' for k in (5, 8)}
-
-
-def save_csv(df, name):
-    path = os.path.join(C.fig_dir(ANALYSIS), f'{name}.csv')
-    df.to_csv(path, index=False)
-    print(f'saved {path}')
 
 
 def med_iqr(x):
@@ -85,7 +86,7 @@ def trial_angles(g):
 def angle_table(force, which):
     """One row per trial with trial_angles() over a contact window."""
     if which != 'all':
-        force = force[force['Total_Time_Trial'] >= el.bac.MIN_CONTACT_SEC]
+        force = force[force['Total_Time_Trial'] >= ba.MIN_CONTACT_SEC]
     by = force.groupby(C.KEYS)
     out = by.apply(lambda g: trial_angles(C.contact_window(g, which)),
                    include_groups=False)
@@ -302,6 +303,14 @@ def azimuth_summary(az, s, fit, m):
         'n_subjects_mostly_distal': int((subj < 45).sum())}])
 
 
+def direction(force):
+    """Sensor-to-image calibration and press azimuth (Supplementary Figure 8)."""
+    kin = image_kinematics()
+    s, fit, lags, m = calibrate(force, kin)
+    az = press_azimuth(force, kin, s, fit)
+    return fit, lags, m, az, azimuth_summary(az, s, fit, m)
+
+
 # ── figures ──────────────────────────────────────────────────────────────────
 
 def _bracket(ax, x0, x1, y, text):
@@ -326,7 +335,7 @@ def plot_tasks(trials, tests):
         for level, (a, b) in enumerate(PAIRS):
             r = t.loc[f'{a}-{b}']
             _bracket(ax, C.BLOCKS.index(a) + 0.05, C.BLOCKS.index(b) - 0.05, 94 + 8 * level,
-                     f"{el.p_label(r['q'], 'q')}, r={r['r_rb']:.2f}")
+                     f"{C.p_label(r['q'], 'q')}, r={r['r_rb']:.2f}")
         ax.set_xticks(range(3))
         ax.set_xticklabels([C.BLOCK_NAMES[b] for b in C.BLOCKS])
         ax.set_title(f'Trial {ANGLES[var]}', fontsize=8)
@@ -334,7 +343,7 @@ def plot_tasks(trials, tests):
     axs[0].set_yticks(range(0, 91, 15))
     axs[0].set_ylabel('Force elevation angle $\\theta$ (deg)')
     fig.tight_layout()
-    return C.savefig(fig, 'force_angle_tasks', ANALYSIS)
+    return C.savefig(fig, 'force_angle_tasks', FOLDER)
 
 
 def _rating_panel(ax, r_stats, r_tex, var):
@@ -349,7 +358,7 @@ def _rating_panel(ax, r_stats, r_tex, var):
         ax.plot(xr, np.polyval(b, xr), color=WIN_COLORS[w], lw=0.8)
         ax.text(0.02, 0.98 - 0.09 * k,
                 f"r={st.loc[w, 'r']:.2f}, $r^2$={st.loc[w, 'cv_r2']:.2f}, "
-                f"{el.p_label(st.loc[w, 'p_perm'])}", transform=ax.transAxes, va='top',
+                f"{C.p_label(st.loc[w, 'p_perm'])}", transform=ax.transAxes, va='top',
                 fontsize=6, color=WIN_COLORS[w])
     lo, hi = ax.get_ylim()
     ax.set_ylim(lo, hi + 0.35 * (hi - lo))
@@ -371,7 +380,7 @@ def plot_hardness(h, fn_stats, tex, dep, r_stats, r_tex):
     fs = fn_stats[fn_stats['Block'] == 'H'].set_index('Level')
     ax.text(0.02, 0.02, '\n'.join(
         f"{lvl.replace('_', ' ')}: median $\\rho$={fs.loc[lvl, 'median_rho']:.2f}, "
-        f"{el.p_label(fs.loc[lvl, 'q'], 'q')}" for lvl in fs.index),
+        f"{C.p_label(fs.loc[lvl, 'q'], 'q')}" for lvl in fs.index),
         transform=ax.transAxes, fontsize=6, va='bottom')
     ax.set_xlabel('Trial median normal force (N)')
     ax.set_ylabel('Trial median $\\theta$ (deg)')
@@ -388,7 +397,7 @@ def plot_hardness(h, fn_stats, tex, dep, r_stats, r_tex):
     ax.set_yticklabels(tex['Name'], fontsize=6)
     d = dep.set_index('Variable')
     ax.text(0.02, 1.0, 'Texture ICC: ' + ', '.join(
-        f"{ANGLES[v]} {d.loc[v, 'ICC Texture']:.2f} ({el.p_label(d.loc[v, 'LRT p'])})"
+        f"{ANGLES[v]} {d.loc[v, 'ICC Texture']:.2f} ({C.p_label(d.loc[v, 'LRT p'])})"
         for v in ANGLES), transform=ax.transAxes, fontsize=6, va='bottom')
     ax.set_xlabel('$\\theta$ (deg), median [IQR] of trials')
     ax.set_ylabel('Texture (softest to hardest rated)')
@@ -399,40 +408,7 @@ def plot_hardness(h, fn_stats, tex, dep, r_stats, r_tex):
         _rating_panel(ax, r_stats, r_tex, var)
     axs[1, 0].legend(frameon=False, fontsize=6, loc='lower right')
     fig.tight_layout()
-    return C.savefig(fig, 'force_angle_hardness', ANALYSIS)
-
-
-def _polar_hist(ax, deg, title):
-    edges = np.radians(np.arange(-180, 181, 15))
-    n, _ = np.histogram(np.radians(deg), bins=edges)
-    ax.bar(edges[:-1], n / n.sum(), width=np.diff(edges), align='edge', color='0.5',
-           edgecolor='w', lw=0.3)
-    ax.set_theta_zero_location('N')
-    ax.set_yticklabels([])
-    ax.set_title(title, fontsize=7)
-
-
-def plot_direction(lags, m, az, summary):
-    """Lag check, calibration residual, and press azimuth relative to the finger."""
-    fig = plt.figure(figsize=(7, 2.5))
-    ax = fig.add_subplot(1, 3, 1)
-    ax.plot(lags['lag_bins'] * C.BIN_S * 1e3, lags['mean_R'], 'k.-', lw=0.8, ms=3)
-    ax.set_xlabel('Image lag after onset alignment (ms)')
-    ax.set_ylabel('Mean resultant length R')
-    ax.set_title('Force vs sliding direction (S, R)', fontsize=7)
-    sm = summary.iloc[0]
-    _polar_hist(fig.add_subplot(1, 3, 2, projection='polar'),
-                np.degrees(wrap(m['mapped'] - m['vel_dir'])),
-                f"Mapped force - velocity\nR={sm['calib_R_median']:.2f} (median subject), "
-                f"circ r={sm['calib_circ_r_pooled']:.2f}")
-    ax = fig.add_subplot(1, 3, 3, projection='polar')
-    _polar_hist(ax, az['azimuth'], f"H, tangential force at peak $F_n$\n"
-                f"distal {sm['frac_distal']:.0%}, lateral {sm['frac_lateral']:.0%}, "
-                f"proximal {sm['frac_proximal']:.0%}")
-    ax.set_xticks(np.radians([0, 90, 180, 270]))
-    ax.set_xticklabels(['distal', '', 'proximal', ''], fontsize=6)
-    fig.tight_layout()
-    return C.savefig(fig, 'force_angle_direction', ANALYSIS)
+    return C.savefig(fig, 'force_angle_hardness', FOLDER)
 
 
 # ── main ─────────────────────────────────────────────────────────────────────
@@ -447,25 +423,16 @@ def main():
     tests, fn_stats = block_tests(trials), force_relation(trials)
     tex, dep = texture_table(h), texture_dependence(h)
     r_stats, r_tex = rating_stats(tables)
-    mixed, _ = run_rating_models(trials, ['theta_median'], ANALYSIS)
+    fit, lags, _, _, summary = direction(force)
     for df, name in [(block_summary(trials), 'blocks'), (tests, 'block_tests'),
                      (fn_stats, 'vs_normal_force'), (tex, 'textures_H'),
                      (dep, 'texture_dependence_H'), (r_stats, 'rating_stats'),
-                     (mixed, 'mixed_models')]:
-        save_csv(df, f'force_angle_{name}')
-        print(df.round(3))
+                     (fit.rename_axis('Subject').reset_index(), 'calibration'),
+                     (lags, 'lag_check'), (summary, 'press_azimuth')]:
+        C.save_csv(df, f'force_angle_{name}', FOLDER)
+        print(df.round(3).T if name == 'press_azimuth' else df.round(3))
     plot_tasks(trials, tests)
     plot_hardness(h, fn_stats, tex, dep, r_stats, r_tex)
-
-    kin = image_kinematics()
-    s, fit, lags, m = calibrate(force, kin)
-    az = press_azimuth(force, kin, s, fit)
-    summary = azimuth_summary(az, s, fit, m)
-    for df, name in [(fit.rename_axis('Subject').reset_index(), 'calibration'),
-                     (lags, 'lag_check'), (summary, 'press_azimuth')]:
-        save_csv(df, f'force_angle_{name}')
-        print(df.round(3).T if name == 'press_azimuth' else df.round(3))
-    plot_direction(lags, m, az, summary)
 
 
 if __name__ == '__main__':

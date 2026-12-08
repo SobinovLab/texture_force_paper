@@ -1,29 +1,15 @@
 #!python3.11
 """
-Data_Generation_SuppFig2.py -- editor point 3, Supplementary Figure 2.
+Data_Generation_SuppFig2.py -- Supplementary Figure 2 (per-participant forces)
+and the participant variance component reported in Results.
 
-Replaces the published test. The panels keep the published intent (per-subject
-distributions of normal and tangential force, subjects sorted by increasing
-median normal force) and extend it from the hardness and slipperiness blocks to
-all three blocks (hardness, slipperiness, roughness); the statistics are rebuilt
-on the correct unit.
+Panels: per-subject distributions of trial-level normal and tangential force
+in hardness, slipperiness and roughness, subjects sorted by increasing median
+normal force. The statistics use one summary value per participant or the
+participant variance component, rather than pooling 20-ms bins of the four
+lightest and four heaviest participants (pseudoreplication).
 
-What was wrong. The only implementation in the repository matching the caption is
-`trial_violin_per_subject()` in binned_data_generator_analysis_forces.py
-(lines 805-897). It sorts subjects by median force, takes the top and bottom
-quartiles (17 // 4 = 4 subjects each), then at lines 838-846 flattens *every row*
-of those subjects into two lists and calls `f_oneway` on them. The default column
-is 'Bin Median Force Fz', one row per 0.02 s bin, so each of the eight
-participants contributes tens of thousands of observations. The test therefore
-asks whether two pools of 20 ms bins came from one distribution, not whether two
-groups of four people differ; p < 0.001 follows from the row count. The one-tailed
-p is also derived by halving a two-sided F-test p (lines 875-878), and since
-f_oneway's F is non-negative that branch always fires. The function is never
-called from any committed driver script, and Final_Manuscript_Code/README.md
-lines 77-79 records that this figure's code was never written, so the published
-p-value cannot be traced.
-
-What replaces it.
+Statistics.
     1. Descriptive. Fold difference between the median force of the four
        heaviest-touch and four lightest-touch participants, computed on one
        summary value per participant. No test attached -- this is the effect the
@@ -34,17 +20,15 @@ What replaces it.
        (1|Texture) fit on trial-level data; the subject variance component, its
        ICC, and a likelihood-ratio test against the model without it. This tests
        "participants differ in the force they apply" using trials as replicates
-       nested in participants, which is what the claim means, and it doubles as
-       part of the point-4 mixed-effects analysis.
+       nested in participants, which is what the claim means.
     3. Nonparametric companion. Kruskal-Wallis across all participants on
        trial-level force. Participant is the grouping factor and the trial is the
-       replicate, so this is not the pseudoreplication above; it is reported
-       alongside the LRT because it makes no distributional assumption.
+       replicate; it makes no distributional assumption.
 
-Outputs (into <base_path>/Supp_Figure_2/):
+Outputs (into <base_path>/Supplementary_Figure_2/):
     Data_SuppFig2_per_subject.csv     one row per (Block, Measure, Subject)
     Data_SuppFig2_stats.csv           one row per (Block, Measure)
-    Supp_Figure_2.png / .pdf          the four panels
+    Supp_Figure_2.pdf                 the six panels
 """
 
 import argparse
@@ -56,13 +40,15 @@ import pandas as pd
 import matplotlib.pyplot as plt
 from scipy import stats
 
-sys.path.append(os.path.dirname(os.path.abspath(__file__)))
-from revision_utils import (  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # repo root
+from shared.revision_utils import (  # noqa: E402
     collapse_bins_to_trials, get_iqr, ensure_dir,
 )
-from Data_Generation_MixedModels import (  # noqa: E402
+from shared.mixed_models import (  # noqa: E402
     fit_crossed, variance_summary, lrt_drop_component,
 )
+
+FOLDER = 'Supplementary_Figure_2'
 
 # Columns and rows of the figure. The published legend showed hardness and
 # slipperiness; roughness is added here as the third column.
@@ -178,7 +164,7 @@ def generate_suppfig2_data(force_df, base_path):
     per_df = pd.DataFrame(per_rows)
     stats_df = pd.DataFrame(stat_rows)
 
-    out_dir = ensure_dir(os.path.join(base_path, 'Supp_Figure_2'))
+    out_dir = ensure_dir(os.path.join(base_path, FOLDER))
     per_df.to_csv(os.path.join(out_dir, 'Data_SuppFig2_per_subject.csv'),
                   index=False)
     stats_df.to_csv(os.path.join(out_dir, 'Data_SuppFig2_stats.csv'),
@@ -218,7 +204,7 @@ def generate_suppfig2_data(force_df, base_path):
 
 
 def generate_suppfig2_figure(value_store, base_path):
-    out_dir = ensure_dir(os.path.join(base_path, 'Supp_Figure_2'))
+    out_dir = ensure_dir(os.path.join(base_path, FOLDER))
 
     fig, axes = plt.subplots(len(MEASURES), len(BLOCKS),
                              figsize=(4.2 * len(BLOCKS), 3.4 * len(MEASURES)),
@@ -270,15 +256,12 @@ def generate_suppfig2_figure(value_store, base_path):
                  '(each violin is one participant, trial-level values; blue = '
                  'four lightest, red = four heaviest)', fontsize=9)
     fig.tight_layout()
-    fig.savefig(os.path.join(out_dir, 'Supp_Figure_2.png'), dpi=300)
     fig.savefig(os.path.join(out_dir, 'Supp_Figure_2.pdf'))
     plt.close(fig)
     print(f'Saved Supplementary Figure 2 to: {out_dir}')
 
 
 if __name__ == '__main__':
-    import os, sys
-    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
     from config import BINNED_FORCE_CSV, OUTPUT_DIR
 
     ap = argparse.ArgumentParser()

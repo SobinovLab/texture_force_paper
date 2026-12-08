@@ -9,19 +9,24 @@ Figure 4):
     per-subject Spearman rho (Figure 4 pipeline) of 5-25 and 100-400 Hz band
     power, subjects with >= MIN_TEXTURES textures in the window.
 Significance: q, BH-corrected across the windows within each variable.
+
+Writes Supplementary Figure 5 and its statistics to
+OUTPUT_DIR/Supplementary_Figure_5/.
 """
 import os
+import sys
 
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 
-import common as C
-import early_late as el
-import band_analysis_cd as bac
-from revision_utils import bh_adjust
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # repo root
+from shared import common as C  # noqa: E402
+from shared import band_analysis as ba  # noqa: E402
+from shared.revision_utils import bh_adjust  # noqa: E402
+from Figure_6 import early_late as el  # noqa: E402
 
-ANALYSIS = 'roughness_time_course'
+FOLDER = 'Supplementary_Figure_5'
 COND = 'Roughness'
 N_WINDOWS = 4
 MIN_TEXTURES = 8
@@ -38,49 +43,30 @@ def session_windows(sf):
     """
     Band RMS of the k-th 1-s window from contact onset ('first') for every trial
     of one session, plus the last 1 s ('last', k = 0) to validate the read.
-    Rating source, baseline and contact detection mirror
-    band_analysis_cd.load_trials, so k = 0 reproduces its 'first'/'last'.
+    Ratings and contact detection are those of band_analysis.load_trials, so
+    k = 0 reproduces its 'first'/'last'.
     """
-    path = os.path.join(C.SESSION_DIR, sf)
-    reports = pd.read_csv(os.path.join(path, 'reports.csv'))
-    norm_path = os.path.join(path, 'normalized_ratings.csv')
-    norm = pd.read_csv(norm_path) if os.path.exists(norm_path) else None
     rows = []
-    for _, trial in reports.iterrows():
-        n = int(trial['trial number'])
-        force_path = os.path.join(path, 'Force', f'trial_{n}.csv')
-        if not os.path.exists(force_path):
-            continue
-        fd = pd.read_csv(force_path)
-        time, fn = fd['Exact Times'].values, fd['Fz'].values.copy()
-        sr = len(time) / (time[-1] - time[0])
-        fn -= np.median(fn[time < 0.33])
-        thr = 10 * np.std(np.abs(fn[time < 0.33]))
-        st, en = bac._find_first(np.abs(fn) > thr), bac._find_last(np.abs(fn) > thr)
-        if st < 0 or en < 0 or (en - st) / sr < bac.MIN_CONTACT_SEC:
-            continue
-        sig, w = fn[st:en], int(bac.WINDOW_SEC * sr)
-        rating = (norm['normalized rating'][n - 1] if norm is not None
-                  else trial['normalized block rating'])
+    for n, texture, rating, sig, sr in ba.session_contacts(C.SESSION_DIR, sf):
+        w = int(ba.WINDOW_SEC * sr)
         base = {'Subject': sf.split('_Session')[0], 'Session': sf, 'Trial': n,
-                'Texture': trial['texture used'], C.RATING: rating}
-        rows.append({**base, 'Direction': 'last', 'Window': 0, **bac.band_rms(sig[-w:], sr)})
+                'Texture': texture, C.RATING: rating}
+        rows.append({**base, 'Direction': 'last', 'Window': 0, **ba.band_rms(sig[-w:], sr)})
         for k in range(min(N_WINDOWS, len(sig) // w)):
             rows.append({**base, 'Direction': 'first', 'Window': k,
-                         **bac.band_rms(sig[k * w:(k + 1) * w], sr)})
+                         **ba.band_rms(sig[k * w:(k + 1) * w], sr)})
     return pd.DataFrame(rows)
 
 
 def window_bands(retries=5):
     """Onset windows of all roughness sessions; each read must reproduce Figure 4."""
-    ref = pd.read_csv(os.path.join(el.ARS_DIR, f'trials_{COND}_last.csv'))
+    ref = C.load_band_trials(COND)
     C.ensure_dir(CACHE)
     parts = []
-    for sf in el.session_folders():
+    for sf in ba.session_folders(C.SESSION_DIR):
         part = os.path.join(CACHE, f'{sf}.csv')
         if not os.path.exists(part):
-            reports = pd.read_csv(os.path.join(C.SESSION_DIR, sf, 'reports.csv'))
-            if reports['block type'].iloc[0] != COND[0]:
+            if ba.session_block(C.SESSION_DIR, sf) != COND[0]:
                 continue
             want = ref[ref['Subject'] == sf.split('_Session')[0]]
             for _ in range(retries):
@@ -89,8 +75,8 @@ def window_bands(retries=5):
                 except (ValueError, TypeError, KeyError):  # garbled read
                     continue
                 got = df[(df['Direction'] == 'last') & (df['Window'] == 0)]
-                if (len(got) == len(want) and np.allclose(got[bac.BAND_LABELS].values,
-                                                          want[bac.BAND_LABELS].values)):
+                if (len(got) == len(want) and np.allclose(got[ba.BAND_LABELS].values,
+                                                          want[ba.BAND_LABELS].values)):
                     break
             else:
                 raise RuntimeError(f'{sf}: last window does not reproduce Figure 4')
@@ -107,13 +93,13 @@ def vibration_course(bands):
     for k, df in bands.groupby('Window'):
         n_tex = df.groupby('Subject')['Texture'].nunique()
         df = df[df['Subject'].isin(n_tex[n_tex >= MIN_TEXTURES].index)]
-        rho = bac.per_subject_regressions(df).pivot(index='Subject', columns='Band',
+        rho = ba.per_subject_regressions(df).pivot(index='Subject', columns='Band',
                                                      values='rho')
         for band in BANDS:
             r = rho[band].dropna()
             rows.append({'Window': k, 'Band': band, 'median_rho': r.median(),
                          'q1': r.quantile(.25), 'q3': r.quantile(.75),
-                         'p': bac._pooled_wilcoxon_p(r), 'n_subjects': len(r),
+                         'p': ba.pooled_wilcoxon_p(r), 'n_subjects': len(r),
                          'n_trials': len(df)})
     return pd.DataFrame(rows)
 
@@ -189,7 +175,7 @@ def plot(beh, vib):
     axs[2].set_ylim(0, 900)
     axs[2].legend(frameon=False, fontsize=6, loc='upper center', ncol=3, columnspacing=0.8)
     fig.tight_layout()
-    return C.savefig(fig, 'roughness_time_course', ANALYSIS)
+    return C.savefig(fig, 'roughness_time_course', FOLDER)
 
 
 def main():
@@ -197,8 +183,7 @@ def main():
     vib = add_q(vibration_course(window_bands()), 'Band', 'p')
     beh = add_q(behaviour_course(), 'Variable', 'p_perm')
     for df, name in ((beh, 'behaviour'), (vib, 'vibration')):
-        df.to_csv(os.path.join(C.fig_dir(ANALYSIS), f'roughness_time_course_{name}.csv'),
-                  index=False)
+        C.save_csv(df, f'roughness_time_course_{name}', FOLDER)
     print(beh.round(3).to_string(), vib.round(3).to_string(), sep='\n')
     plot(beh, vib)
 

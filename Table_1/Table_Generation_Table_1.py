@@ -8,8 +8,12 @@ Task x Force Type x {Median +/- IQR, 99th Percentile}, values rounded to
 """
 
 import os
+import sys
+
 import numpy as np
 import pandas as pd
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # repo root
 
 TASK_ORDER = ['Hardness', 'Roughness', 'Slipperiness']
 FORCE_ORDER = ['Normal', 'Tangential']
@@ -58,8 +62,6 @@ def build_table1_wide(base_path):
 
 
 if __name__ == '__main__':
-    import os, sys
-    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
     from config import OUTPUT_DIR
 
     build_table1_wide(OUTPUT_DIR)

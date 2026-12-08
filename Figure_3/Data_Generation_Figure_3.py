@@ -28,14 +28,15 @@ task-specific pattern of significance differs.
 
 import os
 import sys
-import numpy as np
+
 import pandas as pd
 
-sys.path.append(os.path.join(os.path.dirname(__file__), '..', 'shared'))
-from regression_utils import (  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # repo root
+from shared.regression_utils import (  # noqa: E402
     zscore_per_subject, texture_level_mean_sem,
     cv_r2_and_permutation_p, pearson_r
 )
+from shared.revision_utils import drop_outlier_pairs  # noqa: E402
 
 PREDICTORS = ['Mean_Speed_Keypoint_8', 'Max_Force_Fz', 'Max_Force_2D_Tangential_Vector']
 BLOCKS = ['H', 'S', 'R']
@@ -61,8 +62,8 @@ def generate_figure3_data(force_df, image_df, base_path, n_perm=1000, seed=0,
     skip_pairs : iterable of (Subject, Block) tuples, optional
         (participant, block) outliers to drop before the analysis, e.g.
         [('Subject7', 'H')]. Block is the one-letter code 'H'/'S'/'R'.
-        Default None keeps every participant (the published analysis). Used
-        for the reliability sensitivity re-run.
+        None keeps every participant; the published analysis (__main__)
+        excludes the reliability outliers OUTLIER_PAIRS.
 
     Returns
     -------
@@ -106,17 +107,10 @@ def generate_figure3_data(force_df, image_df, base_path, n_perm=1000, seed=0,
     # Drop manually-entered (participant, block) outlier pairs before any
     # averaging, so an excluded participant contributes nothing to that block.
     if skip_pairs:
-        skip = {(str(s), str(b)) for s, b in skip_pairs}
-
-        def _drop_pairs(df):
-            keep = np.array([(s, b) not in skip
-                             for s, b in zip(df['Subject'], df['Block Type'])])
-            return df[keep]
-
         n0f, n0i = len(force_trial), len(image_trial)
-        force_trial = _drop_pairs(force_trial)
-        image_trial = _drop_pairs(image_trial)
-        print(f"Skipping outlier pairs {sorted(skip)}: "
+        force_trial = drop_outlier_pairs(force_trial, skip_pairs)
+        image_trial = drop_outlier_pairs(image_trial, skip_pairs)
+        print(f"Skipping outlier pairs {sorted(skip_pairs)}: "
               f"force trials {n0f}->{len(force_trial)}, "
               f"image trials {n0i}->{len(image_trial)}")
 
@@ -175,10 +169,7 @@ def generate_figure3_data(force_df, image_df, base_path, n_perm=1000, seed=0,
     plot_df = pd.DataFrame(plot_rows)
     stats_df = pd.DataFrame(stats_rows)
 
-    # A sensitivity run (skip_pairs set) writes to a parallel _no_outliers
-    # folder so it never overwrites the primary Figure 3 outputs.
-    suffix = '_no_outliers' if skip_pairs else ''
-    out_dir = os.path.join(base_path, "Figure_3" + suffix)
+    out_dir = os.path.join(base_path, "Figure_3")
     os.makedirs(out_dir, exist_ok=True)
     plot_df.to_csv(os.path.join(out_dir, "Data_Figure_3.csv"), index=False)
     stats_df.to_csv(os.path.join(out_dir, "Data_Figure_3_stats.csv"), index=False)
@@ -188,19 +179,12 @@ def generate_figure3_data(force_df, image_df, base_path, n_perm=1000, seed=0,
 
 
 if __name__ == '__main__':
-    import os, sys
-    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
     from config import BINNED_FORCE_CSV, BINNED_IMAGE_CSV, OUTPUT_DIR
-
-    os.makedirs(OUTPUT_DIR, exist_ok=True)
+    from shared.revision_utils import OUTLIER_PAIRS
 
     force_df = pd.read_csv(BINNED_FORCE_CSV)
     image_df = pd.read_csv(BINNED_IMAGE_CSV)
 
-    # (participant, block) reliability outliers to exclude for a sensitivity
-    # re-run; block is the one-letter code H/S/R. Leave empty for the published
-    # analysis. Populate from Data_Generation_Reliability.py's outlier printout,
-    # e.g. [('Subject7', 'H'), ('Subject6', 'S')].
-    outlier_pairs = [('Subject7', 'H'), ('Subject6', 'S')]
+    # (participant, block) reliability outliers (Supplementary Figure 1C).
     generate_figure3_data(force_df, image_df, OUTPUT_DIR,
-                          skip_pairs=outlier_pairs)
+                          skip_pairs=OUTLIER_PAIRS)

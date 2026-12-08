@@ -17,8 +17,8 @@ import pandas as pd
 import matplotlib.pyplot as plt
 import seaborn as sns
 
-sys.path.append(os.path.join(os.path.dirname(__file__), '..', 'shared'))
-from regression_utils import wilcoxon_p_and_rank_biserial_r, format_p  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # repo root
+from shared.regression_utils import wilcoxon_p_and_rank_biserial_r, format_p  # noqa: E402
 
 
 BLOCK_ORDER = ['H', 'S', 'R']
@@ -84,17 +84,13 @@ def plot_figure2(base_path):
     plt.tight_layout()
 
     out_dir = os.path.join(base_path, "Figure_2")
-    for ext in ('png', 'svg'):
-        fig.savefig(os.path.join(out_dir, f"Figure_2.{ext}"), dpi=300, bbox_inches='tight')
+    fig.savefig(os.path.join(out_dir, "Figure_2.pdf"), bbox_inches='tight')
     print(f"Saved Figure 2 to: {out_dir}")
 
     return fig
 
 
 if __name__ == '__main__':
-    import os, sys
-    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
     from config import OUTPUT_DIR
 
     plot_figure2(OUTPUT_DIR)
-    plt.show()

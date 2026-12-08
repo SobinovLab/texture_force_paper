@@ -1,9 +1,9 @@
 """
-vibration_speed.py -- R1: do the Figure 4 vibration-rating relationships hold
-when fingertip speed is held roughly constant, and does faster movement shift
-the vibrations to higher frequencies?
+vibration_speed.py -- Supplementary Figure 6: do the Figure 4 vibration-rating
+relationships hold when fingertip speed is held roughly constant, and does
+faster movement shift the vibrations to higher frequencies?
 
-Signal and trials as in Figure 4 (band_analysis_cd.load_trials): raw normal
+Signal and trials as in Figure 4 (band_analysis.load_trials): raw normal
 force Fz minus the median of the first 0.33 s, contact from the first to the
 last sample above 10 SD of that baseline, trials with >= 2 s of contact. The
 contact period is cut into non-overlapping 0.5-s windows; per window we take
@@ -27,10 +27,13 @@ bin - first image bin, has the same median but fits worse trial by trial).
 Bin_Speed_Keypoint_8 (cm/s) is the mean speed over the 0.2 s before the row it
 is stored in.
 
-Writes vector PDFs and small stats CSVs to FIG_ROOT/vibration_speed/.
+Supplementary Figure 6 shows analysis 1 (vibration_by_speed.pdf); analysis 2
+(speed_frequency_stats.csv) and the alignment check (alignment_check.csv) are
+reported in the text. Everything is written to OUTPUT_DIR/Supplementary_Figure_6/.
 """
 import multiprocessing as mp
 import os
+import sys
 import time
 
 import numpy as np
@@ -39,12 +42,12 @@ import matplotlib.pyplot as plt
 from scipy.signal import welch
 from scipy.stats import wilcoxon
 
-import common as C
-import band_analysis_cd as bac
-import early_late as EL
-from revision_utils import bh_adjust
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # repo root
+from shared import common as C  # noqa: E402
+from shared import band_analysis as ba  # noqa: E402
+from shared.revision_utils import bh_adjust  # noqa: E402
 
-ANALYSIS = 'vibration_speed'
+FOLDER = 'Supplementary_Figure_6'
 WORK_DIR = os.path.join(C.CACHE_DIR, 'vib_speed')
 WIN_S = 0.5
 IMAGE_LAG_S = 0.25          # force time = image 'Bin Start Times' + IMAGE_LAG_S
@@ -55,7 +58,7 @@ MIN_PAIR_WINDOWS = 10       # per subject x texture, for speed-frequency correla
 SPEED_BINS = ['slow', 'medium', 'fast']
 GROUPS = ['all'] + SPEED_BINS
 COLORS = {'all': '0.3', 'slow': '#9ecae1', 'medium': '#4292c6', 'fast': '#08306b'}
-BAND_SHORT = [b.replace(' Hz', '') for b in bac.BAND_LABELS]
+BAND_SHORT = [b.replace(' Hz', '') for b in ba.BAND_LABELS]
 
 
 # ── raw force windows ───────────────────────────────────────────────────────
@@ -76,13 +79,6 @@ def read_force(path):
     raise IOError(f'incomplete read ({problem}): {path}')
 
 
-def contact(t, fz):
-    """Figure 4 contact detection -> baseline-corrected Fz, sample rate, start, end."""
-    fn = fz - np.median(fz[t < 0.33])
-    above = np.abs(fn) > 10 * np.std(np.abs(fn[t < 0.33]))
-    return fn, len(t) / (t[-1] - t[0]), bac._find_first(above), bac._find_last(above)
-
-
 def centroid(sig, sr):
     """Power-weighted mean frequency in CENTROID_HZ (Welch PSD, as in band_rms)."""
     f, p = welch(sig - sig.mean(), fs=sr, scaling='density')
@@ -96,13 +92,13 @@ def trial_windows(path):
     last 1 s (the Figure 4 value); ([], None) if contact < 2 s.
     """
     t, fz = read_force(path)
-    fn, sr, st, en = contact(t, fz)
-    if st < 0 or en < 0 or (en - st) / sr < bac.MIN_CONTACT_SEC:
+    fn, sr, st, en = ba.detect_contact(t, fz)
+    if st < 0 or en < 0 or (en - st) / sr < ba.MIN_CONTACT_SEC:
         return [], None
     n = int(WIN_S * sr)
-    rows = [{'t0': t[a], 't1': t[a + n - 1], **bac.band_rms(fn[a:a + n], sr),
+    rows = [{'t0': t[a], 't1': t[a + n - 1], **ba.band_rms(fn[a:a + n], sr),
              'Centroid': centroid(fn[a:a + n], sr)} for a in range(st, en - n + 1, n)]
-    return rows, bac.band_rms(fn[st:en][-int(bac.WINDOW_SEC * sr):], sr)[bac.BAND_LABELS[0]]
+    return rows, ba.band_rms(fn[st:en][-int(ba.WINDOW_SEC * sr):], sr)[ba.BAND_LABELS[0]]
 
 
 def read_session(sf):
@@ -125,17 +121,16 @@ def read_session(sf):
 
 
 def published_last(sf):
-    """Published Figure 4 last-1-s 5-25 Hz RMS of the session's trials (sorted)."""
-    block = pd.read_csv(os.path.join(C.SESSION_DIR, sf, 'reports.csv'))['block type'].iloc[0]
-    pub = pd.read_csv(os.path.join(EL.ARS_DIR, f'trials_{C.BLOCK_NAMES[block]}_last.csv'))
-    return np.sort(pub.loc[pub['Subject'] == sf.split('_Session')[0], bac.BAND_LABELS[0]].values)
+    """Figure 4 last-1-s 5-25 Hz RMS of the session's trials (sorted)."""
+    pub = C.load_band_trials(C.BLOCK_NAMES[ba.session_block(C.SESSION_DIR, sf)])
+    return np.sort(pub.loc[pub['Subject'] == sf.split('_Session')[0], ba.BAND_LABELS[0]].values)
 
 
 def session_windows(sf):
     """
     Window table of one session, cached in WORK_DIR so the raw pass is
-    resumable. The session's trials must reproduce the published Figure 4
-    values exactly, otherwise (incomplete server read) it is read once more.
+    resumable. The session's trials must reproduce the Figure 4 values,
+    otherwise (incomplete server read) it is read once more.
     """
     cache = os.path.join(WORK_DIR, f'{sf}.parquet')
     if os.path.exists(cache):
@@ -162,10 +157,10 @@ def window_table():
     """All 0.5-s contact windows (2 worker processes)."""
     os.makedirs(WORK_DIR, exist_ok=True)
     with mp.Pool(2) as pool:
-        win = pd.concat(pool.map(session_windows, EL.session_folders(), chunksize=1),
-                        ignore_index=True)
+        win = pd.concat(pool.map(session_windows, ba.session_folders(C.SESSION_DIR),
+                                 chunksize=1), ignore_index=True)
     bad = win.loc[~win['validated'], 'Session'].unique()
-    print(f'sessions not reproducing the published Figure 4 values: {list(bad)}')
+    print(f'sessions not reproducing the Figure 4 values: {list(bad)}')
     return win
 
 
@@ -216,7 +211,7 @@ def rating_rhos(win):
         n_tex = d.groupby('Subject')['Texture'].nunique()
         d = d[d['Subject'].isin(n_tex[n_tex >= MIN_TEXTURES].index)]
         if len(d):
-            out.append(bac.per_subject_regressions(d).assign(Block=block, Speed=sb))
+            out.append(ba.per_subject_regressions(d).assign(Block=block, Speed=sb))
     return pd.concat(out, ignore_index=True)
 
 
@@ -233,12 +228,12 @@ def pooled_stats(rhos):
     """Wilcoxon of per-subject rho against 0, BH across bands within block x speed group."""
     rows = []
     for (block, sb), d in rhos.groupby(['Block', 'Speed'], sort=False):
-        st = pd.DataFrame({'Block': block, 'Speed': sb, 'Band': bac.BAND_LABELS})
-        vals = [d.loc[d['Band'] == b, 'rho'].dropna() for b in bac.BAND_LABELS]
+        st = pd.DataFrame({'Block': block, 'Speed': sb, 'Band': ba.BAND_LABELS})
+        vals = [d.loc[d['Band'] == b, 'rho'].dropna() for b in ba.BAND_LABELS]
         st['n_subjects'] = [len(v) for v in vals]
         st['median_rho'] = [v.median() for v in vals]
         st['q1'], st['q3'] = zip(*[v.quantile([.25, .75]) for v in vals])
-        st['p'] = [bac._pooled_wilcoxon_p(v) for v in vals]
+        st['p'] = [ba.pooled_wilcoxon_p(v) for v in vals]
         st['q'] = bh_finite(st['p'])
         rows.append(st)
     return pd.concat(rows, ignore_index=True)
@@ -250,8 +245,8 @@ def speed_frequency(win):
     for (s, block, tex), d in win.groupby(['Subject', 'Block Type', 'Texture']):
         if len(d) >= MIN_PAIR_WINDOWS:
             rows.append({'Subject': s, 'Block': block, 'Texture': tex, 'n_windows': len(d),
-                         'rho_centroid': bac.spearman_stats(d['Speed'], d['Centroid'])[0],
-                         'rho_5_25': bac.spearman_stats(d['Speed'], d[bac.BAND_LABELS[0]])[0]})
+                         'rho_centroid': ba.spearman_stats(d['Speed'], d['Centroid'])[0],
+                         'rho_5_25': ba.spearman_stats(d['Speed'], d[ba.BAND_LABELS[0]])[0]})
     return pd.DataFrame(rows)
 
 
@@ -283,7 +278,7 @@ def raw_force_lag(force, n=6, lags=np.arange(-12, 13) * 0.005):
     for sess, trial in keys.sample(n, random_state=0)[['Session', 'Trial']].values:
         b = force[(force['Session'] == sess) & (force['Trial'] == trial)]
         t, fz = read_force(os.path.join(C.SESSION_DIR, sess, 'Force', f'trial_{trial}.csv'))
-        fn = -contact(t, fz)[0].clip(None, 0)   # raw Fz falls with pressing; binned Fz >= 0
+        fn = -ba.detect_contact(t, fz)[0].clip(None, 0)   # raw Fz falls with pressing; binned Fz >= 0
         r = [pd.Series(bin_medians(t, fn, b['Bin Start Times'].values + L)).corr(
             pd.Series(b[C.FN].values)) for L in lags]
         rows.append({'Session': sess, 'Trial': trial, 'best_lag_s': lags[int(np.nanargmax(r))],
@@ -337,7 +332,7 @@ def check_alignment():
               f'<= 100 ms in {(err <= .1).mean():.0%} of {len(good)} trials (R^2 > 0.3)')
     print(f"pooled median lag {good['lag_s'].median():.2f} s, IQR "
           f"{good['lag_s'].quantile(.25):.2f}-{good['lag_s'].quantile(.75):.2f} s")
-    save_csv(summ.reset_index(), 'alignment_check')
+    C.save_csv(summ.reset_index(), 'alignment_check', FOLDER)
 
 
 # ── figures ─────────────────────────────────────────────────────────────────
@@ -353,7 +348,7 @@ def plot_by_speed(stats, rhos, edges):
     rng = np.random.default_rng(0)
     for ax, block in zip(axs, C.BLOCKS):
         st = stats[stats['Block'] == block].set_index(['Speed', 'Band'])
-        for i, band in enumerate(bac.BAND_LABELS):
+        for i, band in enumerate(ba.BAND_LABELS):
             for x, g in zip(i + dx, GROUPS):
                 v = rhos.loc[(rhos['Block'] == block) & (rhos['Speed'] == g)
                              & (rhos['Band'] == band), 'rho'].dropna()
@@ -376,47 +371,10 @@ def plot_by_speed(stats, rhos, edges):
                                       label=group_label(g, edges)) for g in GROUPS],
                   frameon=False, fontsize=6, ncol=4, loc='lower center', bbox_to_anchor=(0.5, 1.0))
     fig.tight_layout()
-    return C.savefig(fig, 'vibration_by_speed', ANALYSIS)
-
-
-def plot_speed_frequency(pairs, sf_stats, win):
-    fig, axs = plt.subplots(1, 2, figsize=(5.6, 2.3), gridspec_kw={'width_ratios': [1.2, 1]})
-    ax = axs[0]
-    st = sf_stats[sf_stats['Variable'] == 'rho_centroid'].set_index('Block')
-    for i, block in enumerate(C.BLOCKS):
-        v = pairs.loc[pairs['Block'] == block, 'rho_centroid'].dropna()
-        body = ax.violinplot(v, [i], widths=0.6, showextrema=False)['bodies'][0]
-        body.set(facecolor='0.6', alpha=0.4, edgecolor='none')
-        ax.scatter(i + np.random.default_rng(i).uniform(-0.1, 0.1, len(v)), v, s=2, color='k',
-                   linewidths=0, zorder=3)
-        ax.plot([i - 0.25, i + 0.25], [v.median()] * 2, color='#d62728', lw=1.6, zorder=4)
-        ax.text(i, 1.02, EL.p_label(st.loc[block, 'p_pairs']), ha='center', va='bottom', fontsize=6)
-    ax.axhline(0, color='0.55', lw=0.6, ls='--')
-    ax.set_xticks(range(3))
-    ax.set_xticklabels([C.BLOCK_NAMES[b] for b in C.BLOCKS], fontsize=7)
-    ax.set_ylim(-1.05, 1.15)
-    ax.set_ylabel('$\\rho$(speed, spectral centroid)\nper subject $\\times$ texture')
-    # example: the roughness pair with the most windows
-    ex = pairs[pairs['Block'] == 'R'].sort_values('n_windows').iloc[-1]
-    d = win[(win['Subject'] == ex['Subject']) & (win['Block Type'] == 'R')
-            & (win['Texture'] == ex['Texture'])]
-    ax = axs[1]
-    ax.scatter(d['Speed'], d['Centroid'], s=5, color='k', linewidths=0)
-    ax.set_xlabel('Fingertip speed (cm/s)')
-    ax.set_ylabel('Spectral centroid, 5-400 Hz (Hz)')
-    ax.set_title(f"{ex['Subject']}, {C.TEXTURE_NAMES[ex['Texture']]} (roughness): "
-                 f"$\\rho$={ex['rho_centroid']:.2f}", fontsize=6)
-    fig.tight_layout()
-    return C.savefig(fig, 'speed_frequency', ANALYSIS)
+    return C.savefig(fig, 'vibration_by_speed', FOLDER)
 
 
 # ── main ────────────────────────────────────────────────────────────────────
-
-def save_csv(df, name):
-    path = os.path.join(C.fig_dir(ANALYSIS), f'{name}.csv')
-    df.to_csv(path, index=False)
-    print(f'saved {path}')
-
 
 def main():
     pd.set_option('display.width', 200, 'display.max_columns', 30)
@@ -432,10 +390,9 @@ def main():
     sf_stats = speed_frequency_stats(pairs)
     for df, name in ((counts, 'window_counts'), (stats, 'vibration_by_speed_stats'),
                      (sf_stats, 'speed_frequency_stats')):
-        save_csv(df, name)
+        C.save_csv(df, name, FOLDER)
         print(df.round(3).to_string(index=False))
     plot_by_speed(stats, rhos, edges)
-    plot_speed_frequency(pairs, sf_stats, win)
 
 
 if __name__ == '__main__':

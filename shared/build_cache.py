@@ -3,13 +3,15 @@ build_cache.py -- column-subset parquet cache of the two binned master CSVs.
 
 Reads each CSV twice and requires both reads to agree (reads from the network
 share are occasionally incomplete), then writes bin-level and trial-level
-tables to CACHE_DIR, which common.py loads. The CSVs are only read.
+tables to CACHE_DIR, which shared/common.py loads. The CSVs are only read.
 """
 import os
+import sys
 
-import pandas as pd
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # repo root
+import pandas as pd  # noqa: E402
 
-import common as C
+from shared import common as C  # noqa: E402
 
 KEY = ['Session', 'Trial', 'Texture', 'Block Type', C.RATING]
 TABLES = {
@@ -17,8 +19,7 @@ TABLES = {
               KEY + ['Bin Start Times', C.FN, C.FX, C.FY, C.FT, 'Total_Time_Trial'],
               ['Median_Force_Fz', 'Max_Force_Fz', 'Absolute_Force_Rate_Fz', 'Force_CV_Fz',
                'Median_Force_2D_Tangential_Vector', 'Max_Force_2D_Tangential_Vector',
-               'Absolute_Force_Rate_2D_Tangential_Vector', 'Force_CV_2D_Tangential_Vector',
-               'Median_Force_Rate_Fz', 'Median_Force_Rate_2D_Tangential_Vector']),
+               'Absolute_Force_Rate_2D_Tangential_Vector', 'Force_CV_2D_Tangential_Vector']),
     'image': (C.BINNED_IMAGE_CSV,
               KEY + ['Bin Start Times', C.SPEED, 'Bin Median X coord keypoint_5',
                      'Bin Median Y coord keypoint_5', 'Bin Median X coord keypoint_8',

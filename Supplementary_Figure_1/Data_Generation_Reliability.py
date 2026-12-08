@@ -1,6 +1,7 @@
 #!python3.11
 """
-Data_Generation_Reliability.py -- editor point 2, participant-level reliability.
+Data_Generation_Reliability.py -- participant-level rating reliability
+(Supplementary Figure 1C, Methods) and the block orders reported in Methods.
 
 Each participant rated all 14 textures three times per block, so reliability is
 estimable without collecting anything new. For every (subject, block) this builds
@@ -25,11 +26,11 @@ Also writes the empirical block-order table, which substantiates the Methods
 statement that the order of the three perceptual blocks was randomized across
 participants.
 
-Outputs (into <base_path>/Reliability/):
+Outputs (into <base_path>/Supplementary_Figure_1/):
     Data_Reliability_per_subject.csv   one row per (Subject, Block)
     Data_Reliability_summary.csv       median [IQR] per block
     Data_Block_order.csv               one row per Subject
-    Reliability.png / .pdf             swarm of per-subject ICC by block
+    Reliability.pdf                    swarm of per-subject ICC by block
 """
 
 import argparse
@@ -41,11 +42,13 @@ import pandas as pd
 import matplotlib.pyplot as plt
 import seaborn as sns
 
-sys.path.append(os.path.dirname(os.path.abspath(__file__)))
-from revision_utils import (  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # repo root
+from shared.revision_utils import (  # noqa: E402
     icc_3_1, mean_pairwise_spearman, collapse_bins_to_trials,
     session_order_table, get_iqr, ensure_dir,
 )
+
+FOLDER = 'Supplementary_Figure_1'
 
 BLOCKS = ['H', 'S', 'R']
 BLOCK_NAMES = {'H': 'Hardness', 'S': 'Slipperiness', 'R': 'Roughness'}
@@ -192,7 +195,7 @@ def generate_reliability_data(force_df, base_path):
     else:
         order_counts = pd.DataFrame()
 
-    out_dir = ensure_dir(os.path.join(base_path, 'Reliability'))
+    out_dir = ensure_dir(os.path.join(base_path, FOLDER))
     per_subject.to_csv(os.path.join(out_dir, 'Data_Reliability_per_subject.csv'),
                        index=False)
     summary_df.to_csv(os.path.join(out_dir, 'Data_Reliability_summary.csv'),
@@ -221,8 +224,8 @@ def generate_reliability_data(force_df, base_path):
 
     # ICC(3,1) outliers: below the per-block Tukey lower fence (Q1 - 1.5*IQR)
     # AND below the absolute floor -- both statistically unusual within the task
-    # and practically poor. Candidates for a leave-one-out sensitivity re-run,
-    # and marked red on the ICC panel of the figure.
+    # and practically poor (OUTLIER_PAIRS in shared/revision_utils.py), marked
+    # red on the ICC panel of the figure.
     outliers, fences = icc_outlier_pairs(per_subject)
     print('\nICC(3,1) reliability outliers (below Tukey lower fence Q1-1.5*IQR '
           f'and below {ICC_OUTLIER_FLOOR}):')
@@ -244,7 +247,7 @@ def generate_reliability_data(force_df, base_path):
 
 
 def generate_reliability_figure(per_subject, base_path):
-    out_dir = ensure_dir(os.path.join(base_path, 'Reliability'))
+    out_dir = ensure_dir(os.path.join(base_path, FOLDER))
     outliers, _ = icc_outlier_pairs(per_subject)
 
     fig, axes = plt.subplots(1, 3, figsize=(9, 4), sharey=True)
@@ -285,15 +288,12 @@ def generate_reliability_figure(per_subject, base_path):
     fig.suptitle('Participant-level rating reliability (each dot = one '
                  'participant; red = ICC outlier, blue bar = median)')
     fig.tight_layout()
-    fig.savefig(os.path.join(out_dir, 'Reliability.png'), dpi=300)
     fig.savefig(os.path.join(out_dir, 'Reliability.pdf'))
     plt.close(fig)
     print(f'Saved reliability figure to: {out_dir}')
 
 
 if __name__ == '__main__':
-    import os, sys
-    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
     from config import BINNED_FORCE_CSV, OUTPUT_DIR
 
     ap = argparse.ArgumentParser()

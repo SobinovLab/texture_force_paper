@@ -9,8 +9,12 @@ Table 2 caption).
 """
 
 import os
+import sys
+
 import numpy as np
 import pandas as pd
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # repo root
 
 BLOCK_LABELS = {'H': 'Hardness', 'S': 'Slipperiness', 'R': 'Roughness'}
 BLOCK_ORDER = ['H', 'S', 'R']
@@ -69,8 +73,6 @@ def build_table2_wide(base_path, alpha=0.05):
 
 
 if __name__ == '__main__':
-    import os, sys
-    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
     from config import OUTPUT_DIR
 
     build_table2_wide(OUTPUT_DIR)

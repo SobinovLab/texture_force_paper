@@ -1,42 +1,40 @@
 """
-rating_consistency.py -- R2 point 6: inter-subject consistency of the ratings;
-R1: are inter-subject force differences explained by finger size?
+rating_consistency.py -- Supplementary Figure 1D-F: inter-subject consistency
+of the ratings.
 
-A. Per block and participant, the mean normalized rating of each texture
-   (14 values). Spearman rho between every pair of participants gives one matrix
-   per block (same participant order in all three); each block is summarized by
-   the median [IQR] of the off-diagonal rho and by a leave-one-out inter-subject
-   correlation (LOO-ISC: rho between a participant's texture means and the mean
-   of all other participants). Blocks are compared on LOO-ISC with a Friedman
-   test (participants with all three blocks) and paired Wilcoxon signed-rank
-   tests (participants present in both blocks, BH across the three pairs).
-   Within-subject consistency (mean pairwise Spearman across the three
-   repetitions, Data_Generation_Reliability) is reported alongside. Rating
-   outliers are excluded; the summary is repeated with them included.
-B. Spearman between fingerpad area (cm^2) and each participant's median normal
-   and tangential force (median of trial medians, all trials and blocks).
+Per block and participant, the mean normalized rating of each texture
+(14 values). Spearman rho between every pair of participants gives one matrix
+per block (same participant order in all three); each block is summarized by
+the median [IQR] of the off-diagonal rho and by a leave-one-out inter-subject
+correlation (LOO-ISC: rho between a participant's texture means and the mean
+of all other participants). Blocks are compared on LOO-ISC with a Friedman
+test (participants with all three blocks) and paired Wilcoxon signed-rank
+tests (participants present in both blocks, BH across the three pairs).
+Within-subject consistency (mean pairwise Spearman across the three
+repetitions, Data_Generation_Reliability) is reported alongside. Rating
+outliers are excluded; the summary is repeated with them included.
 
-Writes vector PDFs and small stats CSVs to FIG_ROOT/rating_consistency/.
+Writes intersubject_rating_correlations.pdf and the isc_*.csv tables to
+OUTPUT_DIR/Supplementary_Figure_1/.
 """
 import os
+import sys
 
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
-from scipy.stats import friedmanchisquare, spearmanr
+from scipy.stats import friedmanchisquare
 
-import common as C
-from config import DATA_DIR
-from Data_Generation_Reliability import build_repeat_matrix
-from early_late import p_label, paired_wilcoxon
-from revision_utils import bh_adjust, get_iqr, mean_pairwise_spearman
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # repo root
+from shared import common as C  # noqa: E402
+from shared.revision_utils import (bh_adjust, get_iqr, mean_pairwise_spearman,  # noqa: E402
+                                   paired_wilcoxon)
+from Supplementary_Figure_1.Data_Generation_Reliability import build_repeat_matrix  # noqa: E402
 
-ANALYSIS = 'rating_consistency'
+FOLDER = 'Supplementary_Figure_1'
 SUBJECTS = [f'Subject{i}' for i in range(1, 18)]
 MIN_TEXTURES = 5  # textures two participants must share for a correlation
 BLOCK_COLORS = {'H': '#D55E00', 'S': '#0072B2', 'R': '#009E73'}
-FORCES = {'Median_Force_Fz': 'normal', 'Median_Force_2D_Tangential_Vector': 'tangential'}
-AREA_CSV = os.path.join(DATA_DIR, 'Subjects1_to_17_Fingerpad_Areas.csv')
 
 
 # ── A. inter-subject correlations ────────────────────────────────────────────
@@ -127,18 +125,6 @@ def consistency_stats(trials):
     return tables, pd.concat(summaries), pd.concat(tests)
 
 
-# ── B. finger size ───────────────────────────────────────────────────────────
-
-def fingerpad_vs_force(trials):
-    """Per-participant fingerpad area and median force; Spearman per force component."""
-    area = pd.read_csv(AREA_CSV).set_index('Subject')['Area_cm2']
-    per = trials.groupby('Subject')[list(FORCES)].median().join(area, how='inner')
-    stats = pd.DataFrame([{'force': FORCES[f], 'n': len(per),
-                           **dict(zip(['rho', 'p'], spearmanr(per['Area_cm2'], per[f])))}
-                          for f in FORCES])
-    return per, stats
-
-
 # ── figures ──────────────────────────────────────────────────────────────────
 
 def _heatmap(ax, rho, title):
@@ -203,7 +189,7 @@ def plot_consistency(rho, per, tests):
     brackets = {'H-S': (-0.18, 0.76, 1.03), 'S-R': (0.88, 1.82, 1.03), 'H-R': (-0.18, 1.82, 1.13)}
     for pair, (x0, x1, y) in brackets.items():
         ax.plot([x0, x0, x1, x1], [y - 0.02, y, y, y - 0.02], color='k', lw=0.6)
-        ax.text((x0 + x1) / 2, y, p_label(t.loc[pair, 'q'], 'q'), ha='center',
+        ax.text((x0 + x1) / 2, y, C.p_label(t.loc[pair, 'q'], 'q'), ha='center',
                 va='bottom', fontsize=5.5)
     ax.set_xticks(range(3))
     ax.set_xticklabels([C.BLOCK_NAMES[b] for b in C.BLOCKS])
@@ -214,40 +200,19 @@ def plot_consistency(rho, per, tests):
                        plt.Line2D([], [], marker='o', lw=0, ms=3, mfc='none', color='0.3',
                                   label='Within subject (repetitions)')],
               frameon=False, fontsize=5.5, loc='lower right')
-    return C.savefig(fig, 'intersubject_rating_correlations', ANALYSIS)
-
-
-def plot_fingerpad(per, stats):
-    fig, axs = plt.subplots(1, 2, figsize=(3.6, 2.0))
-    s = stats.set_index('force')
-    for ax, (col, name) in zip(axs, FORCES.items()):
-        ax.scatter(per['Area_cm2'], per[col], s=8, color='k', linewidths=0)
-        ax.set_xlabel('Fingerpad area (cm$^2$)')
-        ax.set_ylabel(f'Median {name} force (N)')
-        ax.set_ylim(bottom=0)
-        ax.set_title(f"$\\rho$={s.loc[name, 'rho']:.2f}, {p_label(s.loc[name, 'p'])}, "
-                     f"N={s.loc[name, 'n']}", fontsize=6)
-    fig.tight_layout()
-    return C.savefig(fig, 'fingerpad_vs_force', ANALYSIS)
+    return C.savefig(fig, 'intersubject_rating_correlations', FOLDER)
 
 
 def main():
-    trials = C.load_force_trials()
-    out = C.fig_dir(ANALYSIS)
-    tables, summary, tests = consistency_stats(trials)
+    tables, summary, tests = consistency_stats(C.load_force_trials())
     rho, per = tables['excluded']
-    summary.to_csv(os.path.join(out, 'isc_summary.csv'), index=False)
-    tests.to_csv(os.path.join(out, 'isc_block_tests.csv'), index=False)
-    per.reset_index().to_csv(os.path.join(out, 'isc_per_subject.csv'), index=False)
-    pd.concat(rho, names=['Block', 'Subject']).to_csv(os.path.join(out, 'isc_matrices.csv'))
+    C.save_csv(summary, 'isc_summary', FOLDER)
+    C.save_csv(tests, 'isc_block_tests', FOLDER)
+    C.save_csv(per.reset_index(), 'isc_per_subject', FOLDER)
+    C.save_csv(pd.concat(rho, names=['Block', 'Subject']), 'isc_matrices', FOLDER, index=True)
     print(summary.round(3).to_string(index=False))
     print(tests.round(4).to_string(index=False))
     plot_consistency(rho, per, tests[tests['outlier_pairs'] == 'excluded'])
-
-    fp, fp_stats = fingerpad_vs_force(trials)
-    fp_stats.to_csv(os.path.join(out, 'fingerpad_vs_force.csv'), index=False)
-    print(fp_stats.round(4).to_string(index=False))
-    plot_fingerpad(fp, fp_stats)
 
 
 if __name__ == '__main__':

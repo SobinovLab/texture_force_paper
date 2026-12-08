@@ -12,10 +12,15 @@ Data_Figure_3_stats.csv (computed in Data_Generation_Figure_3.py).
 """
 
 import os
+import sys
+
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 from scipy.stats import linregress
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # repo root
+from shared.regression_utils import format_p  # noqa: E402
 
 BLOCKS = ['H', 'S', 'R']
 BLOCK_LABELS = {'H': 'Hardness', 'S': 'Slipperiness', 'R': 'Roughness'}
@@ -34,22 +39,8 @@ PANEL_LABELS = [
 ]
 
 
-def _format_p(p):
-    if p is None or (isinstance(p, float) and np.isnan(p)):
-        return "p = NA"
-    if p < 0.001:
-        return "p < 0.001"
-    elif p < 0.01:
-        return f"p = {p:.3f}"
-    return f"p = {p:.2f}"
-
-
-def plot_figure3(base_path, suffix=''):
-    """
-    suffix : '' for the primary figure, '_no_outliers' to render the reliability
-        sensitivity run written by generate_figure3_data(skip_pairs=...).
-    """
-    fig_dir = os.path.join(base_path, "Figure_3" + suffix)
+def plot_figure3(base_path):
+    fig_dir = os.path.join(base_path, "Figure_3")
     data_path = os.path.join(fig_dir, "Data_Figure_3.csv")
     stats_path = os.path.join(fig_dir, "Data_Figure_3_stats.csv")
     df = pd.read_csv(data_path)
@@ -88,7 +79,7 @@ def plot_figure3(base_path, suffix=''):
                 r_text = "r=NA" if pd.isna(r) else f"r={r:.2f}"
                 r2_text = "r2=NA" if pd.isna(cv_r2) else f"r2={cv_r2:.2f}"
                 ax.text(
-                    0.95, 0.95, f"{_format_p(p_value)}\n{r2_text}\n{r_text}",
+                    0.95, 0.95, f"{format_p(p_value)}\n{r2_text}\n{r_text}",
                     color='red', ha='right', va='top',
                     transform=ax.transAxes, fontsize=10
                 )
@@ -102,19 +93,13 @@ def plot_figure3(base_path, suffix=''):
 
     plt.tight_layout()
 
-    for ext in ('png', 'svg'):
-        fig.savefig(os.path.join(fig_dir, f"Figure_3.{ext}"), dpi=300, bbox_inches='tight')
+    fig.savefig(os.path.join(fig_dir, "Figure_3.pdf"), bbox_inches='tight')
     print(f"Saved Figure 3 to: {fig_dir}")
 
     return fig
 
 
 if __name__ == '__main__':
-    import os, sys
-    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
     from config import OUTPUT_DIR
 
-    # For the reliability sensitivity run, set suffix='_no_outliers' to match
-    # generate_figure3_data(skip_pairs=...).
-    plot_figure3(OUTPUT_DIR, suffix='_no_outliers')
-    plt.show()
+    plot_figure3(OUTPUT_DIR)

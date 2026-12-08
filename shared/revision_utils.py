@@ -1,55 +1,22 @@
-#!python3.11
 """
-revision_utils.py -- shared helpers for the R1 revision analyses.
+revision_utils.py -- small shared helpers: column-major CSV I/O (used by the
+friction extraction), Benjamini-Hochberg correction, rank tests, reliability
+statistics, bin-to-trial collapsing and the participant/block outlier exclusion.
 
-Deliberately mirrors the conventions of
-`Manuscript_Figures/Correct_Folder_Names/Table_1_correct/Multiprocessing.py`:
-a jobs table is exported to CSV, a process pool maps a single-trial worker over
-it, results are collected into a long table, and summaries/figures are generated
-from that long table. The csv helpers below are copied from that file verbatim so
-the on-disk formats match.
-
-Two substitutions were necessary: `reporting_pool.ReportingPool` and
-`prehension.tools.stats` are not in this repository, so `simple_pool()` below
-provides the same start()/failed-job behaviour on top of the standard library
-`multiprocessing`, and `format_nonparam_mwu_rbc()` reimplements the one
-`prehension` stats formatter that was used.
+`mwu_rbc()` reimplements the one test of the lab-internal `prehension` package
+that the analyses use, so nothing outside the friction extraction needs it.
 """
-
 import csv
-import multiprocessing as mp
 import os
-import traceback
 
 import numpy as np
+import pandas as pd
 from scipy import stats
 
 
 # ---------------------------------------------------------------------------
-# CSV helpers (copied from Table_1_correct/Multiprocessing.py)
+# CSV helpers (column-major structures, as in the lab's prehension package)
 # ---------------------------------------------------------------------------
-
-def import_csv(filename, cast=float):
-    """Imports csv into a simple structure (column-major)."""
-    with open(filename, 'r') as f:
-        rdr = csv.reader(f)
-        line = next(rdr)
-        column_names = [i.strip() for i in line]
-        values = [[] for _ in column_names]
-        for li in rdr:
-            for idof, vdof in enumerate(li):
-                try:
-                    v = cast(vdof)
-                except ValueError:
-                    v = vdof
-                values[idof].append(v)
-    for idof in reversed(range(len(column_names))):
-        if (len(column_names[idof]) == 0 and
-                all(isinstance(v, str) and len(v) == 0 for v in values[idof])):
-            del column_names[idof]
-            del values[idof]
-    return column_names, values
-
 
 def export_csv(filename, column_names, values):
     """Exports a column-major structure into a csv file."""
@@ -70,7 +37,7 @@ def export_csv_vertical(filename, column_names, values):
 
 
 def import_csv_vertical(filename, cast=float):
-    """Imports csv into a row-major structure."""
+    """Imports csv into a row-major structure (cast where possible, str otherwise)."""
     with open(filename, 'r') as f:
         rdr = csv.reader(f)
         line = next(rdr)
@@ -87,15 +54,12 @@ def import_csv_vertical(filename, cast=float):
     return column_names, values
 
 
-def import_csv_as_dic(filename, cast=float):
-    return {cn: v for cn, v in zip(*import_csv(filename, cast=cast))}
-
-
 def export_dic_to_csv(filename, dic):
     export_csv(filename, list(dic.keys()), list(dic.values()))
 
 
 def summary_to_dictionary(summary):
+    """List of row dicts -> dict of columns."""
     summary_dic = {}
     for el in summary:
         for k, v in el.items():
@@ -107,45 +71,9 @@ def get_iqr(x):
     return np.nanpercentile(x, [25, 75])
 
 
-def xy_numsubplots(numsubplots):
-    yn = int(np.ceil(np.sqrt(numsubplots)))
-    xn = int(np.ceil(numsubplots / yn))
-    return xn, yn
-
-
-# ---------------------------------------------------------------------------
-# Process pool (stand-in for reporting_pool.ReportingPool)
-# ---------------------------------------------------------------------------
-
-def _guarded(args):
-    fn, i, job = args
-    try:
-        return i, fn(*job), None
-    except Exception:
-        return i, None, traceback.format_exc()
-
-
-def simple_pool(fn, jobs, processes=13, desc='jobs'):
-    """
-    Map `fn` over `jobs` with a process pool, tolerating per-job failures.
-
-    Returns (results, failed_i_jobs). `results` preserves job order and holds
-    None for failed jobs. Mirrors ReportingPool's behaviour closely enough that
-    call sites read the same.
-    """
-    payload = [(fn, i, job) for i, job in enumerate(jobs)]
-    results = [None] * len(jobs)
-    failed = []
-    with mp.Pool(processes=processes) as pool:
-        for n, (i, res, err) in enumerate(pool.imap_unordered(_guarded, payload), 1):
-            if err is None:
-                results[i] = res
-            else:
-                failed.append(i)
-                print(f'\n[{desc}] job {i} failed:\n{err}')
-            print(f'\r[{desc}] {n}/{len(jobs)}', end='', flush=True)
-    print()
-    return results, failed
+def ensure_dir(path):
+    os.makedirs(path, exist_ok=True)
+    return path
 
 
 # ---------------------------------------------------------------------------
@@ -153,13 +81,7 @@ def simple_pool(fn, jobs, processes=13, desc='jobs'):
 # ---------------------------------------------------------------------------
 
 def bh_adjust(pvals):
-    """
-    Benjamini-Hochberg step-up adjusted p-values.
-
-    Same algorithm as `bh_adjust` in Final_Manuscript_Code/Figure_4/
-    band_analysis_cd.py, reproduced here so the revision analyses correct
-    exactly as the published Figure 4 did.
-    """
+    """Benjamini-Hochberg step-up adjusted p-values (finite input)."""
     p = np.asarray(pvals, float)
     n = p.size
     order = np.argsort(p)
@@ -170,21 +92,26 @@ def bh_adjust(pvals):
     return out
 
 
-def format_nonparam_mwu_rbc(a, b, alternative='two-sided'):
+def paired_wilcoxon(a, b):
+    """Two-sided Wilcoxon signed-rank on two subject-indexed Series -> (p, n pairs)."""
+    d = pd.concat([a, b], axis=1).dropna()
+    return float(stats.wilcoxon(d.iloc[:, 0], d.iloc[:, 1]).pvalue), len(d)
+
+
+def mwu_rbc(a, b, alternative='two-sided'):
     """
-    Mann-Whitney U with rank-biserial correlation, formatted as a string.
-    Reimplementation of prehension.tools.stats.format_nonparam_mwu_rbc.
+    Mann-Whitney U with rank-biserial correlation r = 1 - 2U / (n_a n_b), as
+    prehension.tools.stats.format_nonparam_mwu_rbc (lab-internal) reports it.
     """
     a = np.asarray(a, float)
     b = np.asarray(b, float)
     a = a[np.isfinite(a)]
     b = b[np.isfinite(b)]
     if a.size == 0 or b.size == 0:
-        return 'U=nan, p=nan, r=nan'
+        return {'U': np.nan, 'p': np.nan, 'r': np.nan, 'n_a': a.size, 'n_b': b.size}
     u, p = stats.mannwhitneyu(a, b, alternative=alternative)
-    rbc = 1.0 - 2.0 * u / (a.size * b.size)
-    return (f'U={u:.1f}, p={p:.3g}, r={rbc:.2f}, '
-            f'N={a.size}/{b.size}, median={np.median(a):.3g}/{np.median(b):.3g}')
+    return {'U': float(u), 'p': float(p), 'r': 1.0 - 2.0 * u / (a.size * b.size),
+            'n_a': a.size, 'n_b': b.size, 'median_a': np.median(a), 'median_b': np.median(b)}
 
 
 def icc_3_1(matrix):
@@ -244,16 +171,18 @@ def mean_pairwise_spearman(matrix):
     return float(np.mean(rhos)) if rhos else np.nan
 
 
+# ---------------------------------------------------------------------------
+# Trial tables and outlier exclusion
+# ---------------------------------------------------------------------------
+
 def collapse_bins_to_trials(df, value_cols, session_col='Session'):
     """
     Collapse the bin-level master CSVs to one row per (Subject, Trial, Texture,
-    Block Type), exactly as Final_Manuscript_Code/Figure_3/
-    Data_Generation_Figure_3.py lines 83-97 does.
+    Block Type), as Figure_3/Data_Generation_Figure_3.py does.
 
     Trial-level features are stored only on the first row of each
-    (Session, Trial) group with NaN elsewhere (see
-    binned_data_generator_analysis_forces.calculate_trial_stat_first_row), so the
-    mean over the group recovers the single non-NaN value.
+    (Session, Trial) group with NaN elsewhere, so the mean over the group
+    recovers the single non-NaN value.
     """
     df = df.copy()
     df[session_col] = (df[session_col].astype(str)
@@ -273,11 +202,9 @@ def session_order_table(df, session_col='Session'):
     """
     Recover each participant's block order empirically from session numbering.
 
-    Each session contains exactly one block (see the `reports['block type']
-    .iloc[0]` checks throughout the pipeline), so sorting a subject's sessions by
+    Each session contains exactly one block, so sorting a subject's sessions by
     number gives the order in which that subject performed Hardness /
-    Slipperiness / Roughness. Used to substantiate the Methods claim that block
-    order was randomized across participants.
+    Slipperiness / Roughness (block orders reported in Methods).
     """
     d = df.copy()
     d[session_col] = (d[session_col].astype(str)
@@ -298,10 +225,10 @@ def session_order_table(df, session_col='Session'):
 
 
 # Participant-block reliability outliers, detected by
-# Data_Generation_Reliability.py (below the per-block Tukey lower fence AND below
-# an ICC of 0.5). Excluded by default from rating-based analyses (Figures 3, 4,
-# 5, Table 2); force-only analyses (Figure 2, Supplementary Figure 2) keep every
-# participant and should pass pairs=[].
+# Supplementary_Figure_1/Data_Generation_Reliability.py (below the per-block
+# Tukey lower fence AND below an ICC of 0.5). Excluded from all rating-based
+# analyses; force-only analyses (Figure 2, Supplementary Figure 2) keep every
+# participant.
 OUTLIER_PAIRS = [('Subject7', 'H'), ('Subject6', 'S')]
 
 
@@ -318,8 +245,3 @@ def drop_outlier_pairs(df, pairs=None, subject_col='Subject',
     keep = np.array([(str(s), str(b)) not in skip
                      for s, b in zip(df[subject_col], df[block_col])])
     return df[keep]
-
-
-def ensure_dir(path):
-    os.makedirs(path, exist_ok=True)
-    return path

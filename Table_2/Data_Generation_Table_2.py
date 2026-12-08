@@ -31,10 +31,11 @@ import os
 import sys
 import pandas as pd
 
-sys.path.append(os.path.join(os.path.dirname(__file__), '..', 'shared'))
-from regression_utils import (  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # repo root
+from shared.regression_utils import (  # noqa: E402
     zscore_per_subject, texture_level_mean_sem, cv_r2_and_permutation_p
 )
+from shared.revision_utils import drop_outlier_pairs  # noqa: E402
 
 BLOCKS = ['H', 'S', 'R']
 RESPONSE = 'Normalized Rating'
@@ -88,15 +89,8 @@ def generate_table2_data(force_df, image_df, base_path, n_perm=1000, seed=0,
     # Drop (participant, block) reliability outliers before averaging, so an
     # excluded participant contributes nothing to that block's texture means.
     if skip_pairs:
-        skip = {(str(s), str(b)) for s, b in skip_pairs}
-
-        def _drop_pairs(df):
-            keep = [(str(s), str(b)) not in skip
-                    for s, b in zip(df['Subject'], df['Block Type'])]
-            return df[keep]
-
-        force_trial = _drop_pairs(force_trial)
-        image_trial = _drop_pairs(image_trial)
+        force_trial = drop_outlier_pairs(force_trial, skip_pairs)
+        image_trial = drop_outlier_pairs(image_trial, skip_pairs)
 
     stats_rows = []
 
@@ -148,16 +142,11 @@ def generate_table2_data(force_df, image_df, base_path, n_perm=1000, seed=0,
 
 
 if __name__ == '__main__':
-    import os, sys
-    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
     from config import BINNED_FORCE_CSV, BINNED_IMAGE_CSV, OUTPUT_DIR
-
-    os.makedirs(OUTPUT_DIR, exist_ok=True)
+    from shared.revision_utils import OUTLIER_PAIRS
 
     force_df = pd.read_csv(BINNED_FORCE_CSV)
     image_df = pd.read_csv(BINNED_IMAGE_CSV)
 
-    # (participant, block) reliability outliers excluded by default (from
-    # Data_Generation_Reliability.py). Set to [] to keep every participant.
-    outlier_pairs = [('Subject7', 'H'), ('Subject6', 'S')]
-    generate_table2_data(force_df, image_df, OUTPUT_DIR, skip_pairs=outlier_pairs)
+    # (participant, block) reliability outliers (Supplementary Figure 1C).
+    generate_table2_data(force_df, image_df, OUTPUT_DIR, skip_pairs=OUTLIER_PAIRS)
